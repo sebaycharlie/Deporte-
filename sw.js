@@ -1,6 +1,6 @@
 // Service Worker: permite usar la app sin internet e instalarla como app.
 // Al publicar una nueva versión, cambia CACHE_VERSION para que los usuarios reciban la actualización.
-const CACHE_VERSION = "fitpro-v2.0.0";
+const CACHE_VERSION = "fitpro-v2.1.0";
 const APP_SHELL = [
     "./",
     "./index.html",

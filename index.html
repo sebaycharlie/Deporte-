@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Seba FitPro | Periodización & Autoregulación</title>
+    <meta name="claude:search" content="App de entrenamiento de fuerza con rutina de 4 días y mesociclo de 4 semanas. Registras peso, repeticiones y RIR por serie, haces un check-in de energía que ajusta las cargas y usas un temporizador de descanso. Interfaz oscura con acentos verde y cian, gráficos de 1RM e historial de sesiones; similar a un registro de gimnasio o workout tracker.">
     <meta name="description" content="Entrenamiento con periodización ondulante y autoregulación (RIR / Readiness). Registra series, descansos, récords y comparte con tu entrenador o IA.">
     <meta name="theme-color" content="#09090b">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -658,6 +659,17 @@
             <div class="flex justify-end gap-2 pt-2">
                 <button onclick="closeModal('addExerciseModal')" class="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-semibold">Cancelar</button>
                 <button onclick="confirmAddExercise()" id="confirmAddExBtn" class="px-4 py-2 rounded-xl bg-cyan-500 text-zinc-950 text-xs font-bold">Añadir</button>
+            </div>
+        </div>
+    </div>
+    <!-- DIÁLOGO DE CONFIRMACIÓN / TEXTO -->
+    <div id="dialogModal" class="modal fixed inset-0 z-[70] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-labelledby="dialogMessage">
+        <div class="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+            <p id="dialogMessage" class="text-sm text-zinc-200 whitespace-pre-line leading-relaxed"></p>
+            <input type="text" id="dialogInput" maxlength="60" class="hidden w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500">
+            <div class="flex justify-end gap-2">
+                <button onclick="closeDialog(false)" id="dialogCancel" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Cancelar</button>
+                <button onclick="closeDialog(true)" id="dialogOk" class="px-4 py-2 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-xs">Aceptar</button>
             </div>
         </div>
     </div>

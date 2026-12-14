@@ -14,6 +14,7 @@ async function test(name, fn) {
 function assert(cond, msg) { if (!cond) throw new Error(msg || "assert failed"); }
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const state = () => ev(() => JSON.parse(localStorage.getItem("seba_fitpro_v1_state")));
+const accept = async () => { await page.waitForSelector("#dialogModal:not(.hidden)", { timeout: 3000 }); await page.click("#dialogOk"); };
 const toastText = () => ev(() => [...document.querySelectorAll("#toastContainer .toast span")].map(s => s.textContent).join(" | "));
 
 async function freshPage(opts = {}) {
@@ -145,6 +146,7 @@ async function freshPage(opts = {}) {
         await page.click("#checkoutBtn");
         assert(await page.isVisible("#co-existing"), "no avisa que ya existe");
         await page.click("#saveSessionBtn");
+        await accept();
         await page.waitForTimeout(300);
         assert((await state()).profiles.seba.history.length === 1, "se duplicó");
     });
@@ -231,6 +233,7 @@ async function freshPage(opts = {}) {
     await test("Nuevo mesociclo recalcula pesos base y limpia series", async () => {
         await page.click("#tab-analytics");
         await page.click("#newMesoBtn");
+        await accept();
         const s = await state();
         assert(s.profiles.seba.mesocycle === 2, "mesociclo no avanzó");
         assert(Object.keys(s.profiles.seba.logs).length === 0 || !s.profiles.seba.logs[1]?.[1]?.d1_e1?.some(x => x.done), "series no limpiadas");
@@ -241,9 +244,25 @@ async function freshPage(opts = {}) {
     await test("Restaurar respaldo desde archivo recupera los datos", async () => {
         await page.click("#syncBtn");
         await page.setInputFiles("#restoreFileInput", backupPath);
+        await accept();
         await page.waitForTimeout(400);
         const s = await state();
         assert(s.profiles.seba.mesocycle === 1 && s.profiles.seba.history.length === 1, "no restauró");
+    });
+
+    await test("Diálogo propio: Cancelar no borra; crear atleta con nombre", async () => {
+        await page.click("#tab-history");
+        await page.locator(".history-item button:has-text('Eliminar')").click();
+        await page.click("#dialogCancel");
+        assert((await state()).profiles.seba.history.length === 1, "borró al cancelar");
+        await page.click("button[aria-label='Configurar perfil']");
+        await page.click("text=+ Nuevo Atleta");
+        await page.fill("#dialogInput", "Pedro");
+        await page.click("#dialogOk");
+        await page.waitForTimeout(200);
+        const s = await state();
+        assert(s.profiles[s.currentProfileId].name === "Pedro", "no creó atleta");
+        await page.selectOption("#profileSelect", "seba");
     });
 
     await test("Datos corruptos en localStorage: la app se recupera", async () => {

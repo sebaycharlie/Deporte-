@@ -3,7 +3,7 @@
 // ==========================================
 "use strict";
 
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.1.0";
 const STORAGE_KEY = "seba_fitpro_v1_state"; // se mantiene para no perder datos de la v1
 const SCHEMA_VERSION = 2;
 const LB_PER_KG = 2.20462;
@@ -309,10 +309,14 @@ function init() {
 
     // Cerrar modales con Escape o clic en el fondo
     document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && dialogResolve) { closeDialog(false); return; }
+        if (e.key === "Enter" && dialogResolve) { closeDialog(true); return; }
         if (e.key === "Escape") document.querySelectorAll(".modal:not(.hidden)").forEach(m => { if (m.id !== "onboardingModal") m.classList.add("hidden"); });
     });
     document.querySelectorAll(".modal").forEach(m => m.addEventListener("click", (e) => {
-        if (e.target === m && m.id !== "onboardingModal") m.classList.add("hidden");
+        if (e.target !== m) return;
+        if (m.id === "dialogModal") closeDialog(false);
+        else if (m.id !== "onboardingModal") m.classList.add("hidden");
     }));
     // Desbloquear audio en iOS con el primer toque
     document.addEventListener("pointerdown", unlockAudio, { once: true });
@@ -380,6 +384,34 @@ function switchTab(tabName) {
 
 function openModal(id) { $(id).classList.remove("hidden"); }
 function closeModal(id) { $(id).classList.add("hidden"); }
+
+// ------------------------------------------
+// Diálogos propios (reemplazan confirm/prompt: funcionan en apps instaladas y visores que los bloquean)
+// ------------------------------------------
+let dialogResolve = null;
+function openDialog(message, { okLabel = "Aceptar", danger = false, input = null } = {}) {
+    if (dialogResolve) dialogResolve(input ? null : false);
+    $("dialogMessage").textContent = message;
+    const inp = $("dialogInput");
+    inp.classList.toggle("hidden", !input);
+    inp.value = "";
+    inp.placeholder = input || "";
+    const ok = $("dialogOk");
+    ok.textContent = okLabel;
+    ok.className = `px-4 py-2 rounded-xl font-bold text-xs ${danger ? "bg-rose-500 hover:bg-rose-400 text-white" : "bg-emerald-500 hover:bg-emerald-400 text-zinc-950"}`;
+    $("dialogModal").classList.remove("hidden");
+    setTimeout(() => (input ? inp : ok).focus(), 30);
+    return new Promise(res => { dialogResolve = res; });
+}
+function closeDialog(accepted) {
+    const inp = $("dialogInput");
+    const isInput = !inp.classList.contains("hidden");
+    $("dialogModal").classList.add("hidden");
+    const r = dialogResolve; dialogResolve = null;
+    if (r) r(isInput ? (accepted ? inp.value : null) : !!accepted);
+}
+const askConfirm = (msg, okLabel, danger) => openDialog(msg, { okLabel, danger });
+const askText = (msg, placeholder) => openDialog(msg, { okLabel: "Crear", input: placeholder || " " });
 
 // ------------------------------------------
 // Onboarding (primer uso — ideal para amigos)
@@ -518,8 +550,8 @@ function saveProfileSettings() {
     showToast("Configuración de perfil guardada");
 }
 
-function createNewAthleteProfile() {
-    const newName = prompt("Nombre del nuevo atleta:");
+async function createNewAthleteProfile() {
+    const newName = await askText("Nombre del nuevo atleta:", "Ej: Pedro");
     if (!newName || !newName.trim()) return;
     const id = uid("ath");
     appState.profiles[id] = makeProfile(id, newName.trim().slice(0, 60));
@@ -532,11 +564,11 @@ function createNewAthleteProfile() {
     showToast(`Perfil creado para ${newName.trim()}`);
 }
 
-function deleteCurrentProfile() {
+async function deleteCurrentProfile() {
     const ids = Object.keys(appState.profiles);
     if (ids.length <= 1) return;
     const prof = getCurrentProfile();
-    if (!confirm(`¿Eliminar el perfil "${prof.name}" y TODO su historial? Esta acción no se puede deshacer.`)) return;
+    if (!await askConfirm(`¿Eliminar el perfil "${prof.name}" y TODO su historial? Esta acción no se puede deshacer.`, "Eliminar", true)) return;
     delete appState.profiles[prof.id];
     appState.currentProfileId = Object.keys(appState.profiles)[0];
     saveState();
@@ -957,7 +989,7 @@ function toggleSetDone(exId, setIdx) {
     }
 }
 
-function modifySetCount(exId, delta) {
+async function modifySetCount(exId, delta) {
     const prof = getCurrentProfile();
     const w = appState.selectedWeek, d = appState.selectedDay;
     const arr = prof.logs[w]?.[d]?.[exId];
@@ -967,7 +999,7 @@ function modifySetCount(exId, delta) {
         arr.push({ weight: last.weight, reps: last.reps, rir: last.rir, done: false });
     } else if (delta < 0 && arr.length > 1) {
         const last = arr[arr.length - 1];
-        if (last.done && !confirm("La última serie ya está completada. ¿Eliminarla?")) return;
+        if (last.done && !await askConfirm("La última serie ya está completada. ¿Eliminarla?", "Eliminar", true)) return;
         arr.pop();
     }
     saveState();
@@ -1013,11 +1045,11 @@ function moveExercise(exId, dir) {
     renderExercises();
 }
 
-function deleteExercise(exId) {
+async function deleteExercise(exId) {
     const prof = getCurrentProfile();
     const d = appState.selectedDay;
     const ex = getRoutineEx(exId);
-    if (!ex || !confirm(`¿Eliminar "${ex.name}" del día? El historial guardado se conserva.`)) return;
+    if (!ex || !await askConfirm(`¿Eliminar "${ex.name}" del día? El historial guardado se conserva.`, "Eliminar", true)) return;
     prof.routine[d].exercises = prof.routine[d].exercises.filter(e => e.id !== exId);
     saveState();
     renderExercises();
@@ -1353,15 +1385,15 @@ function nextSession(w, d) {
     return null;
 }
 
-function saveWorkoutSession(alsoCopyForAI) {
+async function saveWorkoutSession(alsoCopyForAI) {
     const prof = getCurrentProfile();
     const w = appState.selectedWeek, d = appState.selectedDay;
     const existingIdx = prof.history.findIndex(h => h.mesocycle === prof.mesocycle && h.week === w && h.day === d);
     const existing = existingIdx >= 0 ? prof.history[existingIdx] : null;
     const metrics = computeSessionMetrics(w, d, existing?.id);
 
-    if (metrics.setsDone === 0 && !confirm("No marcaste ninguna serie como completada (✓). ¿Guardar igualmente?")) return;
-    if (existing && !confirm(`Ya guardaste la sesión Semana ${w} · Día ${d} de este mesociclo. ¿Actualizar ese registro?`)) return;
+    if (metrics.setsDone === 0 && !await askConfirm("No marcaste ninguna serie como completada (✓). ¿Guardar igualmente?", "Continuar", false)) return;
+    if (existing && !await askConfirm(`Ya guardaste la sesión Semana ${w} · Día ${d} de este mesociclo. ¿Actualizar ese registro?`, "Continuar", false)) return;
 
     const rData = getReadinessData(w, d);
     const now = new Date();
@@ -1418,9 +1450,9 @@ function saveWorkoutSession(alsoCopyForAI) {
 }
 
 // Nuevo mesociclo: recalcula pesos base a partir del rendimiento real (1RM ajustado por RIR)
-function startNewMesocycle() {
+async function startNewMesocycle() {
     const prof = getCurrentProfile();
-    if (!confirm(`¿Iniciar el Mesociclo #${prof.mesocycle + 1}?\n\n• Se recalculan los pesos base según tu rendimiento real (máx. ±5%).\n• Se limpian las series de las 4 semanas (el historial guardado se conserva).`)) return;
+    if (!await askConfirm(`¿Iniciar el Mesociclo #${prof.mesocycle + 1}?\n\n• Se recalculan los pesos base según tu rendimiento real (máx. ±5%).\n• Se limpian las series de las 4 semanas (el historial guardado se conserva).`, "Continuar", false)) return;
     let up = 0, down = 0;
     Object.entries(prof.routine).forEach(([dNum, dObj]) => {
         dObj.exercises.forEach(ex => {
@@ -1668,9 +1700,9 @@ function saveCoachFeedback(historyId, text) {
     showToast("Feedback del entrenador guardado", "info");
 }
 
-function deleteHistoryEntry(historyId) {
+async function deleteHistoryEntry(historyId) {
     const prof = getCurrentProfile();
-    if (!confirm("¿Eliminar esta sesión del historial?")) return;
+    if (!await askConfirm("¿Eliminar esta sesión del historial?", "Eliminar", true)) return;
     prof.history = prof.history.filter(h => h.id !== historyId);
     saveState();
     renderHistory();
@@ -1837,10 +1869,10 @@ async function copySyncCode() {
     showToast(ok ? "Código JSON copiado para enviar a tu entrenador" : "⚠️ No se pudo copiar. Selecciona el texto manualmente.", ok ? "info" : "warn");
 }
 
-function importProfileData(parsed) {
+async function importProfileData(parsed) {
     const prof = normalizeProfile(parsed, uid("ath"));
     const exists = appState.profiles[prof.id];
-    if (exists && !confirm(`Ya existe el perfil "${exists.name}". ¿Reemplazarlo con los datos importados?`)) return false;
+    if (exists && !await askConfirm(`Ya existe el perfil "${exists.name}". ¿Reemplazarlo con los datos importados?`, "Continuar", false)) return false;
     appState.profiles[prof.id] = prof;
     appState.currentProfileId = prof.id;
     return prof;
@@ -1860,14 +1892,14 @@ function afterImport(msg) {
     showToast(msg);
 }
 
-function importSyncCode() {
+async function importSyncCode() {
     const raw = $("syncJsonBox").value.trim();
     if (!raw) { showToast("⚠️ Pega primero un código JSON.", "warn"); return; }
     try {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.profiles) { restoreFullBackup(parsed); return; }
+        if (parsed && parsed.profiles) { await restoreFullBackup(parsed); return; }
         if (!parsed || !parsed.id || !parsed.routine) throw new Error("Formato inválido");
-        const prof = importProfileData(parsed);
+        const prof = await importProfileData(parsed);
         if (!prof) return;
         afterImport(`✅ Datos sincronizados para ${prof.name}`);
     } catch (e) {
@@ -1884,8 +1916,8 @@ function downloadBackup() {
     showToast("💾 Respaldo completo descargado. Guárdalo en Drive o envíatelo por correo.");
 }
 
-function restoreFullBackup(parsed) {
-    if (!confirm("Restaurar este respaldo REEMPLAZARÁ todos los datos actuales de esta app. ¿Continuar?")) return;
+async function restoreFullBackup(parsed) {
+    if (!await askConfirm("Restaurar este respaldo REEMPLAZARÁ todos los datos actuales de esta app. ¿Continuar?", "Continuar", true)) return;
     appState = normalizeState(parsed);
     appState.onboarded = true;
     afterImport("✅ Respaldo restaurado correctamente");
@@ -1899,11 +1931,11 @@ function handleRestoreFile(input) {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) { showToast("⚠️ Archivo demasiado grande", "warn"); return; }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
         try {
             const parsed = JSON.parse(String(reader.result));
-            if (parsed && parsed.profiles) restoreFullBackup(parsed);
-            else if (parsed && parsed.id && parsed.routine) { const p = importProfileData(parsed); if (p) afterImport(`✅ Perfil ${p.name} importado`); }
+            if (parsed && parsed.profiles) await restoreFullBackup(parsed);
+            else if (parsed && parsed.id && parsed.routine) { const p = await importProfileData(parsed); if (p) afterImport(`✅ Perfil ${p.name} importado`); }
             else throw new Error("formato");
         } catch (e) {
             showToast("⚠️ El archivo no es un respaldo válido de Seba FitPro.", "warn");
@@ -1921,9 +1953,9 @@ function checkBackupReminder() {
     }
 }
 
-function resetAllData() {
-    if (!confirm("¿Borrar TODOS los datos de la app en este dispositivo? Descarga un respaldo antes si quieres conservarlos.")) return;
-    if (!confirm("Última confirmación: esta acción no se puede deshacer.")) return;
+async function resetAllData() {
+    if (!await askConfirm("¿Borrar TODOS los datos de la app en este dispositivo? Descarga un respaldo antes si quieres conservarlos.", "Eliminar", true)) return;
+    if (!await askConfirm("Última confirmación: esta acción no se puede deshacer.", "Eliminar", true)) return;
     try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* */ }
     appState = defaultState();
     location.reload();
